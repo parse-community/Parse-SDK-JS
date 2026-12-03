@@ -441,4 +441,55 @@ describe('Parse LiveQuery', () => {
     await promise;
     Parse.CoreManager.setEventEmitter(EV);
   });
+
+  it('can keep the connection open with keepalive pings', async () => {
+    await reconfigureServer({
+      liveQueryServerOptions: {
+        websocketTimeout: 500,
+      },
+    });
+    const object = new TestObject();
+    await object.save();
+
+    const client = new Parse.LiveQueryClient({
+      applicationId: 'integration',
+      serverURL: 'ws://localhost:1337',
+      javascriptKey: null,
+      masterKey: null,
+      sessionToken: null,
+      installationId: null,
+    });
+    const closeSpy = jasmine.createSpy('close');
+    const errorSpy = jasmine.createSpy('error');
+    client.on('close', closeSpy);
+    client.on('error', errorSpy);
+    client.open();
+    const socket = client.socket;
+    let pings = 0;
+    socket.on('ping', () => {
+      pings++;
+    });
+    const query = new Parse.Query(TestObject);
+    query.equalTo('objectId', object.id);
+    const subscription = client.subscribe(query);
+    await subscription.subscribePromise;
+
+    // The server pings every 500 ms and terminates the connection if the
+    // previous ping has not been answered with a pong
+    await sleep(3000);
+    expect(pings).toBeGreaterThanOrEqual(4);
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(socket.readyState).toBe(socket.OPEN);
+    expect(client.state).toBe('connected');
+
+    const promise = resolvingPromise();
+    subscription.on('update', updated => {
+      assert.equal(updated.get('foo'), 'bar');
+      promise.resolve();
+    });
+    await object.save({ foo: 'bar' });
+    await promise;
+    await client.close();
+  });
 });
