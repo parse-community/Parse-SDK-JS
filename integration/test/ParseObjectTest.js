@@ -2007,6 +2007,7 @@ describe('Parse Object', () => {
     let relations = await o.relation('aRelation').query().find();
     assert.equal(relations.length, 1);
 
+    await o2.save();
     relations = await o2.relation('aRelation').query().find();
     assert.equal(relations.length, 0);
 
