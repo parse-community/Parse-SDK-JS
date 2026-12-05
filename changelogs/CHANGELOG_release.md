@@ -1,3 +1,10 @@
+## [8.7.1](https://github.com/parse-community/Parse-SDK-JS/compare/8.7.0...8.7.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* Bump ws from 8.21.3 to 8.23.0 ([#3193](https://github.com/parse-community/Parse-SDK-JS/issues/3193)) ([a244034](https://github.com/parse-community/Parse-SDK-JS/commit/a244034e5687a37585a20ba69157e06300c7854e))
+
 # [8.7.0](https://github.com/parse-community/Parse-SDK-JS/compare/8.6.2...8.7.0) (2026-11-02)
 
 
