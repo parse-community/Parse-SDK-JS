@@ -285,6 +285,17 @@ describe('ParseObject', () => {
     expect(o.get('date')).toBeInstanceOf(Date);
   });
 
+  it('applies a server field name containing a dot as a literal field name', () => {
+    const a = ParseObject.fromJSON({ className: 'Item', objectId: 'D1', 'x.0': 'v' });
+    expect(a.get('x')).toBeUndefined();
+    expect(a.get('x.0')).toBe('v');
+    expect(a.dirty()).toBe(false);
+
+    const b = ParseObject.fromJSON({ className: 'Item', objectId: 'D2', s: 'text', 's.x': 1 });
+    expect(b.get('s')).toBe('text');
+    expect(b.get('s.x')).toBe(1);
+  });
+
   it('can be dirty with fromJSON', () => {
     const date = new Date();
     const json = {
@@ -2870,6 +2881,16 @@ describe('ParseObject (unique instance mode)', () => {
     });
     expect(o.className).toBe('Item');
     expect(o.attributes).toEqual({ value: 12 });
+  });
+
+  it('applies a server field name containing a dot as a literal field name', () => {
+    const a = ParseObject.fromJSON({ className: 'Item', objectId: 'D1', 'x.0': 'v' });
+    expect(a.get('x')).toBeUndefined();
+    expect(a.get('x.0')).toBe('v');
+
+    const b = ParseObject.fromJSON({ className: 'Item', objectId: 'D2', s: 'text', 's.x': 1 });
+    expect(b.get('s')).toBe('text');
+    expect(b.get('s.x')).toBe(1);
   });
 
   it('can be inflated from server JSON', () => {

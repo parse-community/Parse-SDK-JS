@@ -278,6 +278,24 @@ describe('ObjectStateMutations', () => {
     expect(objectCache).toEqual({ data: '{"count":5}' });
   });
 
+  it('can commit server changes with field names containing a dot without dot notation', () => {
+    const serverData = { s: 'text', y: 1 };
+    const objectCache = {};
+    ObjectStateMutations.commitServerChanges(
+      serverData,
+      objectCache,
+      {
+        'x.0': 'v',
+        's.x': 1,
+        'o.k': { a: 1 },
+        y: undefined,
+      },
+      false
+    );
+    expect(serverData).toEqual({ s: 'text', 'x.0': 'v', 's.x': 1, 'o.k': { a: 1 } });
+    expect(objectCache).toEqual({ 'o.k': '{"a":1}' });
+  });
+
   it('can commit dot notation array changes from the server', () => {
     const serverData = {
       items: [

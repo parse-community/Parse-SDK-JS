@@ -213,7 +213,8 @@ function nestedSet(obj, key, value) {
 export function commitServerChanges(
   serverData: AttributeMap,
   objectCache: ObjectCache,
-  changes: AttributeMap
+  changes: AttributeMap,
+  dotNotation = true
 ) {
   const ParseObject = CoreManager.getParseObject();
   for (const attr in changes) {
@@ -226,7 +227,13 @@ export function commitServerChanges(
       continue;
     }
     const val = changes[attr];
-    nestedSet(serverData, attr, val);
+    if (dotNotation) {
+      nestedSet(serverData, attr, val);
+    } else if (typeof val === 'undefined') {
+      delete serverData[attr];
+    } else {
+      serverData[attr] = val;
+    }
     if (
       val &&
       typeof val === 'object' &&
