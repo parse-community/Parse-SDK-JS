@@ -3,7 +3,7 @@ import CoreManager from './CoreManager';
 import ParseFile from './ParseFile';
 import ParseRelation from './ParseRelation';
 import TaskQueue from './TaskQueue';
-import { RelationOp } from './ParseOp';
+import { RelationOp, UnsetOp } from './ParseOp';
 import type { Op } from './ParseOp';
 import type ParseObject from './ParseObject';
 import { isDangerousKey } from "./isDangerousKey";
@@ -147,6 +147,14 @@ export function estimateAttributes(
         }
       } else {
         if (attr.includes('.')) {
+          // A dot in a pending operation is a path. A field that was fetched with this
+          // literal name is replaced by the path, so the two never exist side by side.
+          if (Object.prototype.hasOwnProperty.call(data, attr)) {
+            delete data[attr];
+            if (pendingOps[i][attr] instanceof UnsetOp) {
+              continue;
+            }
+          }
           // similar to nestedSet function
           const fields = attr.split('.');
           const last = fields[fields.length - 1];
@@ -228,6 +236,15 @@ export function commitServerChanges(
     }
     const val = changes[attr];
     if (dotNotation) {
+      // A dot in a saved change is a path. It replaces a field that was fetched with
+      // this literal name, as in estimateAttributes.
+      if (attr.includes('.') && Object.prototype.hasOwnProperty.call(serverData, attr)) {
+        delete serverData[attr];
+        delete objectCache[attr];
+        if (typeof val === 'undefined') {
+          continue;
+        }
+      }
       nestedSet(serverData, attr, val);
     } else if (typeof val === 'undefined') {
       delete serverData[attr];
