@@ -316,6 +316,30 @@ describe('ObjectStateMutations', () => {
     expect(objectCache).toEqual({});
   });
 
+  it('applies an unset of a literal field name containing a dot to an existing nested value', () => {
+    const serverData = { 'x.0': 'v', x: ['a', 'b'], 'y.a': 1, s: 'text', 's.x': 1 };
+    const pendingOps = [
+      { 'x.0': new ParseOps.UnsetOp(), 'y.a': new ParseOps.UnsetOp(), 's.x': new ParseOps.UnsetOp() },
+    ];
+    const attributes = ObjectStateMutations.estimateAttributes(
+      serverData,
+      pendingOps,
+      'someClass',
+      'someId'
+    );
+    expect(attributes).toEqual({ x: [undefined, 'b'], s: 'text' });
+    expect(Object.keys(attributes).sort()).toEqual(['s', 'x']);
+
+    const objectCache = {};
+    ObjectStateMutations.commitServerChanges(serverData, objectCache, {
+      'x.0': undefined,
+      'y.a': undefined,
+      's.x': undefined,
+    });
+    expect(serverData).toEqual({ x: [undefined, 'b'], s: 'text' });
+    expect(Object.keys(serverData).sort()).toEqual(['s', 'x']);
+  });
+
   it('can commit dot notation array changes from the server', () => {
     const serverData = {
       items: [

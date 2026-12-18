@@ -149,9 +149,10 @@ export function estimateAttributes(
         if (attr.includes('.')) {
           // A dot in a pending operation is a path. A field that was fetched with this
           // literal name is replaced by the path, so the two never exist side by side.
+          // An unset of that name still applies to an existing nested value at the path.
           if (Object.prototype.hasOwnProperty.call(data, attr)) {
             delete data[attr];
-            if (pendingOps[i][attr] instanceof UnsetOp) {
+            if (pendingOps[i][attr] instanceof UnsetOp && !hasNestedPath(data, attr)) {
               continue;
             }
           }
@@ -185,6 +186,25 @@ export function estimateAttributes(
     }
   }
   return data;
+}
+
+/**
+ * Checks whether a dot notation path leads to an existing value, without creating
+ * any intermediate object.
+ *
+ * @param obj The object to look in.
+ * @param key The dot notation path (`prop1.prop2.prop3`).
+ * @returns {boolean} Whether every segment of the path exists.
+ */
+function hasNestedPath(obj, key: string): boolean {
+  const paths = key.split('.');
+  for (let i = 0; i < paths.length; i++) {
+    if (obj === null || typeof obj !== 'object' || !(paths[i] in obj)) {
+      return false;
+    }
+    obj = obj[paths[i]];
+  }
+  return true;
 }
 
 /**
@@ -241,7 +261,7 @@ export function commitServerChanges(
       if (attr.includes('.') && Object.prototype.hasOwnProperty.call(serverData, attr)) {
         delete serverData[attr];
         delete objectCache[attr];
-        if (typeof val === 'undefined') {
+        if (typeof val === 'undefined' && !hasNestedPath(serverData, attr)) {
           continue;
         }
       }

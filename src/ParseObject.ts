@@ -1935,9 +1935,7 @@ class ParseObject<T extends Attributes = Attributes> {
     for (const attr in json) {
       if (attr !== 'className' && attr !== '__type') {
         otherAttributes[attr] = json[attr];
-        // A field name with a dot is kept as a literal field name, as without `dirty`;
-        // `set` would apply it as a dot notation path instead.
-        if (dirty && !attr.includes('.')) {
+        if (dirty) {
           o.set(attr, json[attr]);
         }
       }

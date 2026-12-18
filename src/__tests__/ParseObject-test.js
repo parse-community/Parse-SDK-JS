@@ -296,10 +296,11 @@ describe('ParseObject', () => {
     expect(b.get('s.x')).toBe(1);
   });
 
-  it('keeps a server field name containing a dot as a literal field name with dirty fromJSON', () => {
+  it('applies a field name containing a dot as a pending dot notation path with dirty fromJSON', () => {
     const o = ParseObject.fromJSON({ className: 'Item', objectId: 'D3', 'x.0': 'v', a: 1 }, false, true);
-    expect(o.attributes).toEqual({ 'x.0': 'v', a: 1 });
-    expect(o.dirtyKeys()).toEqual(['a']);
+    expect(o.attributes).toEqual({ x: ['v'], a: 1 });
+    expect(o.dirtyKeys()).toEqual(expect.arrayContaining(['a', 'x.0']));
+    expect(o._getSaveJSON()).toEqual(expect.objectContaining({ 'x.0': 'v', a: 1 }));
   });
 
   it('can clear a server field name containing a dot', () => {
