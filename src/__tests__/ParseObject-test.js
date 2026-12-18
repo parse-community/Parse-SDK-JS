@@ -285,6 +285,39 @@ describe('ParseObject', () => {
     expect(o.get('date')).toBeInstanceOf(Date);
   });
 
+  it('applies a server field name containing a dot as a literal field name', () => {
+    const a = ParseObject.fromJSON({ className: 'Item', objectId: 'D1', 'x.0': 'v' });
+    expect(a.get('x')).toBeUndefined();
+    expect(a.get('x.0')).toBe('v');
+    expect(a.dirty()).toBe(false);
+
+    const b = ParseObject.fromJSON({ className: 'Item', objectId: 'D2', s: 'text', 's.x': 1 });
+    expect(b.get('s')).toBe('text');
+    expect(b.get('s.x')).toBe(1);
+  });
+
+  it('applies a field name containing a dot as a pending dot notation path with dirty fromJSON', () => {
+    const o = ParseObject.fromJSON({ className: 'Item', objectId: 'D3', 'x.0': 'v', a: 1 }, false, true);
+    expect(o.attributes).toEqual({ x: ['v'], a: 1 });
+    expect(o.dirtyKeys()).toEqual(expect.arrayContaining(['a', 'x.0']));
+    expect(o._getSaveJSON()).toEqual(expect.objectContaining({ 'x.0': 'v', a: 1 }));
+  });
+
+  it('can clear a server field name containing a dot', () => {
+    const o = ParseObject.fromJSON({ className: 'Item', objectId: 'D4', 'x.0': 'v', a: 1 });
+    o.clear();
+    expect(o.attributes).toEqual({});
+    expect(o.dirtyKeys().sort()).toEqual(['a', 'x.0']);
+  });
+
+  it('does not keep a server field name containing a dot after saving it as a dot notation path', () => {
+    const o = ParseObject.fromJSON({ className: 'Item', objectId: 'D5', 'x.0': 'v' });
+    o.set('x.0', 'w');
+    expect(o.attributes).toEqual({ x: ['w'] });
+    o._handleSaveResponse({}, 200);
+    expect(o.attributes).toEqual({ x: ['w'] });
+  });
+
   it('can be dirty with fromJSON', () => {
     const date = new Date();
     const json = {
@@ -2870,6 +2903,16 @@ describe('ParseObject (unique instance mode)', () => {
     });
     expect(o.className).toBe('Item');
     expect(o.attributes).toEqual({ value: 12 });
+  });
+
+  it('applies a server field name containing a dot as a literal field name', () => {
+    const a = ParseObject.fromJSON({ className: 'Item', objectId: 'D1', 'x.0': 'v' });
+    expect(a.get('x')).toBeUndefined();
+    expect(a.get('x.0')).toBe('v');
+
+    const b = ParseObject.fromJSON({ className: 'Item', objectId: 'D2', s: 'text', 's.x': 1 });
+    expect(b.get('s')).toBe('text');
+    expect(b.get('s.x')).toBe(1);
   });
 
   it('can be inflated from server JSON', () => {

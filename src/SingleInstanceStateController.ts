@@ -112,12 +112,17 @@ export function estimateAttributes(obj: ParseObject): AttributeMap {
   return ObjectStateMutations.estimateAttributes(serverData, pendingOps, obj);
 }
 
-export function commitServerChanges(obj: ParseObject, changes: AttributeMap) {
+export function commitServerChanges(
+  obj: ParseObject,
+  changes: AttributeMap,
+  dotNotation?: boolean
+) {
   const state = initializeState(obj);
   ObjectStateMutations.commitServerChanges(
     state.serverData,
     state.objectCache,
-    changes
+    changes,
+    dotNotation
   );
 }
 

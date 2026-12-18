@@ -74,7 +74,7 @@ export interface ObjectStateController {
     getObjectCache: (obj: any) => ObjectCache;
     estimateAttribute: (obj: any, attr: string) => any;
     estimateAttributes: (obj: any) => AttributeMap;
-    commitServerChanges: (obj: any, changes: AttributeMap) => void;
+    commitServerChanges: (obj: any, changes: AttributeMap, dotNotation?: boolean) => void;
     enqueueTask: (obj: any, task: () => Promise<void>) => Promise<void>;
     clearAllState: () => void;
     duplicateState: (source: any, dest: any) => void;
