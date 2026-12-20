@@ -269,10 +269,12 @@ export class RemoveOp extends Op {
           values.includes(element) ||
           (ids.length > 0 && element instanceof ParseObject && ids.includes(element.id));
       } else {
-        const keys = new Set(values.map(keyOf));
+        // Parse objects are compared by reference, and by id below
+        const key = (v: any) => (v instanceof ParseObject ? v : keyOf(v));
+        const keys = new Set(values.map(key));
         const idKeys = new Set(ids.map(keyOf));
         removes = element =>
-          keys.has(keyOf(element)) ||
+          keys.has(key(element)) ||
           (idKeys.size > 0 && element instanceof ParseObject && idKeys.has(keyOf(element.id)));
       }
       // Removes the elements that are equal to a value, and the Parse objects that have the id of a

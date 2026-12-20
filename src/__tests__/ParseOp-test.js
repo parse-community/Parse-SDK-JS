@@ -361,6 +361,19 @@ describe('ParseOp', () => {
     expect(Object.keys(many)).toEqual([]);
   });
 
+  it('removes an unsaved object only by reference', () => {
+    const object = new ParseObject('Item');
+    // Another instance with the same local id, as restored from the local datastore
+    const restored = new ParseObject('Item');
+    restored._localId = object._localId;
+    const numbers = Array.from({ length: 16 }, (_, i) => i);
+    for (const values of [[object], [object, ...numbers]]) {
+      const result = new RemoveOp(values).applyTo([restored, object]);
+      expect(result.length).toBe(1);
+      expect(result[0]).toBe(restored);
+    }
+  });
+
   it('can create and apply Relation Ops', () => {
     let r = new RelationOp();
     expect(r.relationsToAdd).toBe(undefined);
@@ -657,6 +670,9 @@ describe('ParseOp', () => {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
       };
       const pick = list => list[Math.floor(random() * list.length)];
+      const unsaved = new ParseObject('A');
+      const restored = new ParseObject('A');
+      restored._localId = unsaved._localId;
       const pool = [
         0,
         -0,
@@ -675,7 +691,8 @@ describe('ParseOp', () => {
         new ParseObject('A', 'x'),
         new ParseObject('A', 'y'),
         new ParseObject('B', 'x'),
-        new ParseObject('A'),
+        unsaved,
+        restored,
         new ParseObject('B'),
       ];
       const ids = ['a', 'b', 'c', 'd', 'e'];
