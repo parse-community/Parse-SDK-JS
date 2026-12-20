@@ -5,7 +5,7 @@ import CoreManager from './CoreManager';
 import type ParseObject from './ParseObject';
 import type Pointer from './ParseObject';
 import ParseRelation from './ParseRelation';
-import unique from './unique';
+import unique, { keyOf } from './unique';
 
 export function opFromJSON(json: Record<string, any>): Op | null {
   if (!json || !json.__op) {
@@ -37,19 +37,34 @@ export function opFromJSON(json: Record<string, any>): Op | null {
       return new RelationOp([], toRemove);
     }
     case 'Batch': {
-      let toAdd = [];
-      let toRemove = [];
+      const toAdd = [];
+      const toRemove = [];
       for (let i = 0; i < json.ops.length; i++) {
         if (json.ops[i].__op === 'AddRelation') {
-          toAdd = toAdd.concat(decode(json.ops[i].objects));
+          append(toAdd, decode(json.ops[i].objects));
         } else if (json.ops[i].__op === 'RemoveRelation') {
-          toRemove = toRemove.concat(decode(json.ops[i].objects));
+          append(toRemove, decode(json.ops[i].objects));
         }
       }
       return new RelationOp(toAdd, toRemove);
     }
   }
   return null;
+}
+
+// Operations with up to this many values compare each of them with the elements of an array, which
+// is faster than keying the elements for few values. Measured with integers, strings and Parse
+// objects in arrays of 10,000 and 1,000,000 elements, keying becomes faster between 32 and 64
+// values; 16 leaves a margin for machines on which comparing costs relatively more.
+const MAX_COMPARED_VALUES = 16;
+
+// Appends the elements of an array, or a value that is not an array, to a list
+function append(list: any[], value: any) {
+  if (Array.isArray(value)) {
+    value.forEach(element => list.push(element));
+  } else {
+    list.push(value);
+  }
 }
 
 export class Op {
@@ -188,20 +203,24 @@ export class AddUniqueOp extends Op {
       return this._value || [];
     }
     if (Array.isArray(value)) {
-      const ParseObject = CoreManager.getParseObject();
-      const toAdd: any[] = [];
-      this._value.forEach(v => {
-        if (v instanceof ParseObject) {
-          if (!arrayContainsObject(value, v)) {
-            toAdd.push(v);
+      let contains: (v: any) => boolean;
+      if (this._value.length <= MAX_COMPARED_VALUES) {
+        const ParseObject = CoreManager.getParseObject();
+        contains = v =>
+          v instanceof ParseObject ? arrayContainsObject(value, v) : value.indexOf(v) > -1;
+      } else {
+        // NaN is not equal to itself, so the array never contains it
+        const keys = new Set(this._value.filter(v => !Number.isNaN(v)).map(keyOf));
+        const contained = new Set();
+        value.forEach(element => {
+          const key = keyOf(element);
+          if (keys.has(key)) {
+            contained.add(key);
           }
-        } else {
-          if (value.indexOf(v) < 0) {
-            toAdd.push(v);
-          }
-        }
-      });
-      return value.concat(toAdd);
+        });
+        contains = v => contained.has(keyOf(v));
+      }
+      return value.concat(this._value.filter(v => !contains(v)));
     }
     throw new Error('Cannot add elements to a non-array value');
   }
@@ -241,21 +260,32 @@ export class RemoveOp extends Op {
     }
     if (Array.isArray(value)) {
       const ParseObject = CoreManager.getParseObject();
-      // var i = value.indexOf(this._value);
-      const removed = value.concat([]);
-      for (let i = 0; i < this._value.length; i++) {
-        let index = removed.indexOf(this._value[i]);
-        while (index > -1) {
-          removed.splice(index, 1);
-          index = removed.indexOf(this._value[i]);
-        }
-        if (this._value[i] instanceof ParseObject && this._value[i].id) {
-          for (let j = 0; j < removed.length; j++) {
-            if (removed[j] instanceof ParseObject && this._value[i].id === removed[j].id) {
-              removed.splice(j, 1);
-              j--;
-            }
-          }
+      // NaN is not equal to itself, so it removes no element
+      const values = this._value.filter(v => !Number.isNaN(v));
+      const ids = this._value.filter(v => v instanceof ParseObject && v.id).map(v => v.id);
+      let removes: (element: any) => boolean;
+      if (this._value.length <= MAX_COMPARED_VALUES) {
+        removes = element =>
+          values.includes(element) ||
+          (ids.length > 0 && element instanceof ParseObject && ids.includes(element.id));
+      } else {
+        // Parse objects are compared by reference, and by id below
+        const key = (v: any) => (v instanceof ParseObject ? v : keyOf(v));
+        const keys = new Set(values.map(key));
+        const idKeys = new Set(ids.map(keyOf));
+        removes = element =>
+          keys.has(key(element)) ||
+          (idKeys.size > 0 && element instanceof ParseObject && idKeys.has(keyOf(element.id)));
+      }
+      // Removes the elements that are equal to a value, and the Parse objects that have the id of a
+      // Parse object value, from a copy of the array of its class; a hole stays a hole
+      const removed = value.slice(0, 0);
+      for (let i = 0; i < value.length; i++) {
+        const element = value[i];
+        if (element === undefined && !(i in value)) {
+          removed.length++;
+        } else if (!removes(element)) {
+          removed.push(element);
         }
       }
       return removed;
@@ -274,20 +304,8 @@ export class RemoveOp extends Op {
       return new UnsetOp();
     }
     if (previous instanceof RemoveOp) {
-      const ParseObject = CoreManager.getParseObject();
-      const uniques = previous._value.concat([]);
-      for (let i = 0; i < this._value.length; i++) {
-        if (this._value[i] instanceof ParseObject) {
-          if (!arrayContainsObject(uniques, this._value[i])) {
-            uniques.push(this._value[i]);
-          }
-        } else {
-          if (uniques.indexOf(this._value[i]) < 0) {
-            uniques.push(this._value[i]);
-          }
-        }
-      }
-      return new RemoveOp(uniques);
+      // The values of both, without duplicates
+      return new RemoveOp(previous._value.concat(this._value));
     }
     throw new Error('Cannot merge Remove Op with the previous Op');
   }
@@ -387,35 +405,14 @@ export class RelationOp extends Op {
             ' was passed in.'
         );
       }
-      const newAdd = previous.relationsToAdd.concat([]);
-      this.relationsToRemove.forEach(r => {
-        const index = newAdd.indexOf(r);
-        if (index > -1) {
-          newAdd.splice(index, 1);
-        }
-      });
-      this.relationsToAdd.forEach(r => {
-        const index = newAdd.indexOf(r);
-        if (index < 0) {
-          newAdd.push(r);
-        }
-      });
-
-      const newRemove = previous.relationsToRemove.concat([]);
-      this.relationsToAdd.forEach(r => {
-        const index = newRemove.indexOf(r);
-        if (index > -1) {
-          newRemove.splice(index, 1);
-        }
-      });
-      this.relationsToRemove.forEach(r => {
-        const index = newRemove.indexOf(r);
-        if (index < 0) {
-          newRemove.push(r);
-        }
-      });
-
-      const newRelation = new RelationOp(newAdd, newRemove);
+      // The ids that this operation adds are no longer removed, and those that it removes are no
+      // longer added; the constructor removes duplicates
+      const added = new Set(this.relationsToAdd.map(keyOf));
+      const removed = new Set(this.relationsToRemove.map(keyOf));
+      const newRelation = new RelationOp(
+        previous.relationsToAdd.filter(id => !removed.has(keyOf(id))).concat(this.relationsToAdd),
+        previous.relationsToRemove.filter(id => !added.has(keyOf(id))).concat(this.relationsToRemove)
+      );
       newRelation._targetClassName = this._targetClassName;
       return newRelation;
     }
