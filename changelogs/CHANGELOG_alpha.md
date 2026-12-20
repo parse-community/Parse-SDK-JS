@@ -1,3 +1,10 @@
+## [8.7.2-alpha.1](https://github.com/parse-community/Parse-SDK-JS/compare/8.7.1...8.7.2-alpha.1) (2026-12-20)
+
+
+### Performance Improvements
+
+* Improve performance of `AddUnique`, `Remove` and relation operations with many values ([#3202](https://github.com/parse-community/Parse-SDK-JS/issues/3202)) ([4e5b92a](https://github.com/parse-community/Parse-SDK-JS/commit/4e5b92a6ed3ff119d0dc6eedfab6c5cfe51ae4d5))
+
 ## [8.7.1-alpha.1](https://github.com/parse-community/Parse-SDK-JS/compare/8.7.0...8.7.1-alpha.1) (2026-12-03)
 
 
