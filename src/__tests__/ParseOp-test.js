@@ -348,6 +348,19 @@ describe('ParseOp', () => {
     expect(merged._value).toEqual([new ParseObject('Item', 'i5'), new ParseObject('Item', 'i2')]);
   });
 
+  it('keeps the holes of an array that a Remove Op is applied to', () => {
+    const array = [];
+    array[2] = 1;
+    array[4] = 2;
+    const few = new RemoveOp(1).applyTo(array);
+    expect(few.length).toBe(4);
+    expect(Object.keys(few)).toEqual(['3']);
+    expect(few[3]).toBe(2);
+    const many = new RemoveOp(Array.from({ length: 20 }, (_, i) => i + 1)).applyTo(array);
+    expect(many.length).toBe(3);
+    expect(Object.keys(many)).toEqual([]);
+  });
+
   it('can create and apply Relation Ops', () => {
     let r = new RelationOp();
     expect(r.relationsToAdd).toBe(undefined);
@@ -479,5 +492,237 @@ describe('ParseOp', () => {
     const r = new RelationOp([], []);
     expect(opFromJSON({ __op: 'AddRelation', objects: '' })).toEqual(r);
     expect(opFromJSON({ __op: 'RemoveRelation', objects: '' })).toEqual(r);
+  });
+
+  describe('with many values', () => {
+    it('creates and applies AddUnique Ops in linear time', () => {
+      const count = 40000;
+      const array = Array.from({ length: count }, (_, i) => `value${i}`);
+      const values = Array.from({ length: count }, (_, i) => `value${i + count / 2}`);
+      const start = Date.now();
+      const op = new AddUniqueOp(values.concat(values));
+      const result = op.applyTo(array);
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(op._value).toEqual(values);
+      expect(result).toEqual(array.concat(values.slice(count / 2)));
+    });
+
+    it('creates and applies AddUnique Ops of objects in linear time', () => {
+      const count = 20000;
+      const array = Array.from({ length: count }, (_, i) => new ParseObject('Item', `id${i}`));
+      const values = Array.from(
+        { length: count },
+        (_, i) => new ParseObject('Item', `id${i + count / 2}`)
+      );
+      const start = Date.now();
+      const result = new AddUniqueOp(values).applyTo(array);
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(result.length).toBe(count * 1.5);
+      expect(result.slice(count).every((object, i) => object === values[count / 2 + i])).toBe(true);
+    });
+
+    it('creates and applies Remove Ops in linear time', () => {
+      const count = 50000;
+      const array = Array.from({ length: count }, (_, i) => i);
+      const values = Array.from({ length: count }, (_, i) => i + count / 2);
+      const start = Date.now();
+      const result = new RemoveOp(values).applyTo(array);
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(result).toEqual(array.slice(0, count / 2));
+    });
+
+    it('applies Remove Ops to many equal elements in linear time', () => {
+      const array = Array.from({ length: 200000 }, () => 'element');
+      const start = Date.now();
+      const result = new RemoveOp('element').applyTo(array.concat('other'));
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(result).toEqual(['other']);
+    });
+
+    it('merges Remove Ops in linear time', () => {
+      const count = 50000;
+      const previous = new RemoveOp(Array.from({ length: count }, (_, i) => i));
+      const op = new RemoveOp(Array.from({ length: count }, (_, i) => i + count / 2));
+      const start = Date.now();
+      const merged = op.mergeWith(previous);
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(merged._value).toEqual(Array.from({ length: count * 1.5 }, (_, i) => i));
+    });
+
+    it('creates and merges Relation Ops in linear time', () => {
+      const count = 50000;
+      const ids = Array.from({ length: count }, (_, i) => `id${String(i).padStart(6, '0')}`);
+      const objects = ids.map(id => new ParseObject('Item', id));
+      const start = Date.now();
+      const previous = new RelationOp(objects, []);
+      const op = new RelationOp([], objects.slice(count / 2));
+      const merged = op.mergeWith(previous);
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(merged.relationsToAdd).toEqual(ids.slice(0, count / 2));
+      expect(merged.relationsToRemove).toEqual(ids.slice(count / 2));
+    });
+
+    it('creates Relation Ops from a Batch of many operations in linear time', () => {
+      const count = 80000;
+      const ops = Array.from({ length: count }, (_, i) => ({
+        __op: i % 2 ? 'RemoveRelation' : 'AddRelation',
+        objects: [`id${i}`],
+      }));
+      const start = Date.now();
+      const op = opFromJSON({ __op: 'Batch', ops });
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(op.relationsToAdd.length).toBe(count / 2);
+      expect(op.relationsToRemove.length).toBe(count / 2);
+      expect(op.relationsToAdd[1]).toBe('id2');
+      expect(op.relationsToRemove[1]).toBe('id3');
+    });
+
+    it('gives the same results as comparing each value with each other value', () => {
+      // The previous implementations, which compare each value with each other value
+      const contains = (array, value) =>
+        array.indexOf(value) > -1 ||
+        (value instanceof ParseObject &&
+          array.some(
+            element =>
+              element instanceof ParseObject &&
+              element.className === value.className &&
+              element._getId() === value._getId()
+          ));
+      const pairwiseUnique = values => {
+        const uniques = [];
+        values.forEach(value => {
+          if (!contains(uniques, value)) {
+            uniques.push(value);
+          }
+        });
+        return uniques;
+      };
+      const pairwiseAddUnique = (values, array) =>
+        array.concat(pairwiseUnique(values).filter(value => !contains(array, value)));
+      const pairwiseRemove = (values, array) => {
+        const removed = array.concat([]);
+        pairwiseUnique(values).forEach(value => {
+          let index = removed.indexOf(value);
+          while (index > -1) {
+            removed.splice(index, 1);
+            index = removed.indexOf(value);
+          }
+          if (value instanceof ParseObject && value.id) {
+            for (let j = 0; j < removed.length; j++) {
+              if (removed[j] instanceof ParseObject && value.id === removed[j].id) {
+                removed.splice(j, 1);
+                j--;
+              }
+            }
+          }
+        });
+        return removed;
+      };
+      const pairwiseRemoveMerge = (values, previousValues) => {
+        const uniques = pairwiseUnique(previousValues);
+        pairwiseUnique(values).forEach(value => {
+          if (!contains(uniques, value)) {
+            uniques.push(value);
+          }
+        });
+        return uniques;
+      };
+      const pairwiseRelationMerge = (op, previous) => {
+        const merge = (list, removals, additions) => {
+          const merged = list.concat([]);
+          removals.forEach(r => {
+            const index = merged.indexOf(r);
+            if (index > -1) {
+              merged.splice(index, 1);
+            }
+          });
+          additions.forEach(r => {
+            if (merged.indexOf(r) < 0) {
+              merged.push(r);
+            }
+          });
+          return merged;
+        };
+        return [
+          merge(previous.relationsToAdd, op.relationsToRemove, op.relationsToAdd),
+          merge(previous.relationsToRemove, op.relationsToAdd, op.relationsToRemove),
+        ];
+      };
+
+      let seed = 1;
+      const random = () => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const pick = list => list[Math.floor(random() * list.length)];
+      const pool = [
+        0,
+        -0,
+        1,
+        2,
+        '1',
+        'a',
+        'b',
+        null,
+        undefined,
+        NaN,
+        true,
+        {},
+        [],
+        new ParseObject('A', 'x'),
+        new ParseObject('A', 'x'),
+        new ParseObject('A', 'y'),
+        new ParseObject('B', 'x'),
+        new ParseObject('A'),
+        new ParseObject('B'),
+      ];
+      const ids = ['a', 'b', 'c', 'd', 'e'];
+      const list = (elements = pool) =>
+        Array.from({ length: Math.floor(random() * 40) }, () => pick(elements));
+      const same = (a, b) => a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
+      const mismatches = [];
+      for (let i = 0; i < 1000; i++) {
+        const values = list();
+        const array = list();
+        if (!same(pairwiseUnique(values), new AddUniqueOp(values)._value)) {
+          mismatches.push(`unique ${i}`);
+        }
+        if (!same(pairwiseAddUnique(values, array), new AddUniqueOp(values).applyTo(array))) {
+          mismatches.push(`AddUnique ${i}`);
+        }
+        if (!same(pairwiseRemove(values, array), new RemoveOp(values).applyTo(array))) {
+          mismatches.push(`Remove ${i}`);
+        }
+        const merged = new RemoveOp(values).mergeWith(new RemoveOp(array));
+        if (!same(pairwiseRemoveMerge(values, array), merged._value)) {
+          mismatches.push(`Remove merge ${i}`);
+        }
+        const previous = new RelationOp(list(ids), list(ids));
+        const op = new RelationOp(list(ids), list(ids));
+        const [add, remove] = pairwiseRelationMerge(op, previous);
+        const relation = op.mergeWith(previous);
+        if (!same(add, relation.relationsToAdd) || !same(remove, relation.relationsToRemove)) {
+          mismatches.push(`Relation merge ${i}`);
+        }
+        const batch = Array.from({ length: Math.floor(random() * 8) }, () => ({
+          __op: pick(['AddRelation', 'RemoveRelation']),
+          objects: random() < 0.2 ? pick(ids) : list(ids),
+        }));
+        const fromBatch = opFromJSON({ __op: 'Batch', ops: batch });
+        const collect = name =>
+          pairwiseUnique(
+            batch.filter(o => o.__op === name).reduce((all, o) => all.concat(o.objects), [])
+          );
+        if (
+          !same(collect('AddRelation'), fromBatch.relationsToAdd) ||
+          !same(collect('RemoveRelation'), fromBatch.relationsToRemove)
+        ) {
+          mismatches.push(`Batch ${i}`);
+        }
+      }
+      expect(mismatches).toEqual([]);
+    });
   });
 });
