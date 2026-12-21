@@ -3,7 +3,7 @@ import CoreManager from './CoreManager';
 import ParseFile from './ParseFile';
 import ParseRelation from './ParseRelation';
 import TaskQueue from './TaskQueue';
-import { RelationOp } from './ParseOp';
+import { RelationOp, UnsetOp } from './ParseOp';
 import type { Op } from './ParseOp';
 import type ParseObject from './ParseObject';
 import { isDangerousKey } from "./isDangerousKey";
@@ -147,6 +147,15 @@ export function estimateAttributes(
         }
       } else {
         if (attr.includes('.')) {
+          // A dot in a pending operation is a path. A field that was fetched with this
+          // literal name is replaced by the path, so the two never exist side by side.
+          // An unset of that name still applies to an existing nested value at the path.
+          if (Object.prototype.hasOwnProperty.call(data, attr)) {
+            delete data[attr];
+            if (pendingOps[i][attr] instanceof UnsetOp && !hasNestedPath(data, attr)) {
+              continue;
+            }
+          }
           // similar to nestedSet function
           const fields = attr.split('.');
           const last = fields[fields.length - 1];
@@ -177,6 +186,25 @@ export function estimateAttributes(
     }
   }
   return data;
+}
+
+/**
+ * Checks whether a dot notation path leads to an existing value, without creating
+ * any intermediate object.
+ *
+ * @param obj The object to look in.
+ * @param key The dot notation path (`prop1.prop2.prop3`).
+ * @returns {boolean} Whether every segment of the path exists.
+ */
+function hasNestedPath(obj, key: string): boolean {
+  const paths = key.split('.');
+  for (let i = 0; i < paths.length; i++) {
+    if (obj === null || typeof obj !== 'object' || !(paths[i] in obj)) {
+      return false;
+    }
+    obj = obj[paths[i]];
+  }
+  return true;
 }
 
 /**
@@ -213,7 +241,8 @@ function nestedSet(obj, key, value) {
 export function commitServerChanges(
   serverData: AttributeMap,
   objectCache: ObjectCache,
-  changes: AttributeMap
+  changes: AttributeMap,
+  dotNotation = true
 ) {
   const ParseObject = CoreManager.getParseObject();
   for (const attr in changes) {
@@ -226,7 +255,22 @@ export function commitServerChanges(
       continue;
     }
     const val = changes[attr];
-    nestedSet(serverData, attr, val);
+    if (dotNotation) {
+      // A dot in a saved change is a path. It replaces a field that was fetched with
+      // this literal name, as in estimateAttributes.
+      if (attr.includes('.') && Object.prototype.hasOwnProperty.call(serverData, attr)) {
+        delete serverData[attr];
+        delete objectCache[attr];
+        if (typeof val === 'undefined' && !hasNestedPath(serverData, attr)) {
+          continue;
+        }
+      }
+      nestedSet(serverData, attr, val);
+    } else if (typeof val === 'undefined') {
+      delete serverData[attr];
+    } else {
+      serverData[attr] = val;
+    }
     if (
       val &&
       typeof val === 'object' &&

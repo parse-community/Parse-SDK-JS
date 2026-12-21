@@ -278,6 +278,68 @@ describe('ObjectStateMutations', () => {
     expect(objectCache).toEqual({ data: '{"count":5}' });
   });
 
+  it('can commit server changes with field names containing a dot without dot notation', () => {
+    const serverData = { s: 'text', y: 1 };
+    const objectCache = {};
+    ObjectStateMutations.commitServerChanges(
+      serverData,
+      objectCache,
+      {
+        'x.0': 'v',
+        's.x': 1,
+        'o.k': { a: 1 },
+        y: undefined,
+      },
+      false
+    );
+    expect(serverData).toEqual({ s: 'text', 'x.0': 'v', 's.x': 1, 'o.k': { a: 1 } });
+    expect(objectCache).toEqual({ 'o.k': '{"a":1}' });
+  });
+
+  it('replaces a literal field name containing a dot when a pending op uses it as a path', () => {
+    const serverData = { 'x.0': 'v', 'y.a': 1, z: 1 };
+    const pendingOps = [{ 'x.0': new ParseOps.SetOp('w'), 'y.a': new ParseOps.UnsetOp() }];
+    expect(
+      ObjectStateMutations.estimateAttributes(serverData, pendingOps, 'someClass', 'someId')
+    ).toEqual({ x: ['w'], z: 1 });
+    expect(serverData).toEqual({ 'x.0': 'v', 'y.a': 1, z: 1 });
+  });
+
+  it('replaces a literal field name containing a dot when a saved change uses it as a path', () => {
+    const serverData = { 'x.0': 'v', 'y.a': { b: 1 }, z: 1 };
+    const objectCache = { 'y.a': '{"b":1}' };
+    ObjectStateMutations.commitServerChanges(serverData, objectCache, {
+      'x.0': 'w',
+      'y.a': undefined,
+    });
+    expect(serverData).toEqual({ x: ['w'], z: 1 });
+    expect(objectCache).toEqual({});
+  });
+
+  it('applies an unset of a literal field name containing a dot to an existing nested value', () => {
+    const serverData = { 'x.0': 'v', x: ['a', 'b'], 'y.a': 1, s: 'text', 's.x': 1 };
+    const pendingOps = [
+      { 'x.0': new ParseOps.UnsetOp(), 'y.a': new ParseOps.UnsetOp(), 's.x': new ParseOps.UnsetOp() },
+    ];
+    const attributes = ObjectStateMutations.estimateAttributes(
+      serverData,
+      pendingOps,
+      'someClass',
+      'someId'
+    );
+    expect(attributes).toEqual({ x: [undefined, 'b'], s: 'text' });
+    expect(Object.keys(attributes).sort()).toEqual(['s', 'x']);
+
+    const objectCache = {};
+    ObjectStateMutations.commitServerChanges(serverData, objectCache, {
+      'x.0': undefined,
+      'y.a': undefined,
+      's.x': undefined,
+    });
+    expect(serverData).toEqual({ x: [undefined, 'b'], s: 'text' });
+    expect(Object.keys(serverData).sort()).toEqual(['s', 'x']);
+  });
+
   it('can commit dot notation array changes from the server', () => {
     const serverData = {
       items: [

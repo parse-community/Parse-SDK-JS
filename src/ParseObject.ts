@@ -456,7 +456,8 @@ class ParseObject<T extends Attributes = Attributes> {
     if (!decoded.updatedAt && decoded.createdAt) {
       decoded.updatedAt = decoded.createdAt;
     }
-    stateController.commitServerChanges(this._getStateIdentifier(), decoded);
+    // Field names in fetched server data are applied as-is, not as dot notation paths
+    stateController.commitServerChanges(this._getStateIdentifier(), decoded, false);
   }
 
   _setExisted(existed: boolean) {

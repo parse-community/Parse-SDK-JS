@@ -14,7 +14,7 @@ export declare function mergeFirstPendingState(obj: ParseObject): void;
 export declare function getObjectCache(obj: ParseObject): ObjectCache;
 export declare function estimateAttribute(obj: ParseObject, attr: string): any;
 export declare function estimateAttributes(obj: ParseObject): AttributeMap;
-export declare function commitServerChanges(obj: ParseObject, changes: AttributeMap): void;
+export declare function commitServerChanges(obj: ParseObject, changes: AttributeMap, dotNotation?: boolean): void;
 export declare function enqueueTask(obj: ParseObject, task: () => Promise<any>): Promise<void>;
 export declare function duplicateState(source: ParseObject, dest: ParseObject): void;
 export declare function clearAllState(): void;
